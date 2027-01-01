@@ -7,14 +7,16 @@ This folder contains code derived from telegram-mcp
 Version 2.0. A copy of that license is in LICENSE-APACHE-2.0 in this folder.
 
 Files derived from telegram-mcp (modified from an earlier upstream version):
-- main.py                     (Telegram MCP server)
 - session_string_generator.py (session string helper)
 - pyproject.toml              (project metadata, keeps the upstream authors
                                and the Apache-2.0 licence declaration)
+
+The MCP server of telegram-mcp (main.py) was part of earlier versions of this
+repository and has been removed.
 
 These files remain under the Apache License, Version 2.0, and have been
 modified in this repository.
 
 All other files in this folder (api.py, telegram_core.py, media_info.py,
 telegram_client.py, tests, examples and documentation) are original work
-distributed under the MIT License of this repository (see /LICENSE).
+distributed under the same Apache License, Version 2.0.

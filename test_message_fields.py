@@ -9,11 +9,10 @@ import unittest
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
-from fastapi.testclient import TestClient
 from telethon.tl.types import User
 
-import api
 import telegram_core as tc
+from chip_testing import authorised_client
 
 
 class FakeClient:
@@ -53,7 +52,7 @@ class MessageFieldsTests(unittest.TestCase):
         t._rate_lock = asyncio.Lock()
         t.min_request_delay = 0.0
         try:
-            r = TestClient(api.app).get("/chats/1/messages/7")
+            r = authorised_client().get("/chats/1/messages/7")
         finally:
             t.min_request_delay = 0.2
         self.assertEqual(r.status_code, 200, r.text)

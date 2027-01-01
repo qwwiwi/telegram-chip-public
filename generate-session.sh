@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Robust launcher for Telegram session generation.
-# Works from the skill folder and reuses workspace-level .venv.
+# Works from the chip folder, creates .venv there if needed.
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 VENV_DIR="${SCRIPT_DIR}/.venv"
@@ -18,6 +18,8 @@ fi
 if [ ! -f .env ]; then
   cp .env.example .env
 fi
+# The session string gives full access to the account.
+chmod 600 .env
 
 echo "=== Генерация Telegram Session String ==="
 echo ""
@@ -29,7 +31,14 @@ echo ""
 
 "${VENV_DIR}/bin/python" session_string_generator.py
 
+# The API refuses to start without a token; an existing token is kept.
+"${VENV_DIR}/bin/python" create_token.py
+
 echo ""
 echo "=== Готово ==="
-echo "Проверьте session string:"
-grep '^TELEGRAM_SESSION_STRING=' .env || true
+# Never print the string here: an agent may be reading this output.
+if grep -q '^TELEGRAM_SESSION_STRING=.' .env; then
+  echo "Строка сессии есть в .env"
+else
+  echo "В .env нет строки сессии. Запустите скрипт ещё раз."
+fi

@@ -3,6 +3,9 @@
 *.log
 __pycache__/
 venv/
+.venv/
+.env.tmp-*
 exports/
 media-cache/
 secrets/
+outbox/

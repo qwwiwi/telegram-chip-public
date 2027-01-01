@@ -6,9 +6,9 @@ Fake Telethon client, no real Telegram calls. Run: .venv/bin/python -m unittest 
 import asyncio
 import json
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
-from fastapi.testclient import TestClient
 from telethon.errors import (
     ChannelsTooMuchError,
     ChatNotModifiedError,
@@ -26,8 +26,8 @@ from telethon.tl.functions.messages import CreateChatRequest
 from telethon.tl.types import Channel, Chat, ChatPhotoEmpty, MissingInvitee, Updates, User
 from telethon.tl.types.messages import InvitedUsers
 
-import api
 import telegram_core as tc
+from chip_testing import authorised_client
 
 CHANNEL_ID = 2_000_000_123
 
@@ -69,6 +69,9 @@ class FakeClient:
         if isinstance(cid, str) and not cid.lstrip("-").isdigit():
             return self.entities[cid]
         return self.entities[int(cid)]
+
+    async def get_messages(self, entity, limit=1, offset_id=0):
+        return [SimpleNamespace(id=1, out=False)]  # everybody wrote first; refusals: test_invites.py
 
     async def __call__(self, request, ordered=False):
         self.calls.append((request, {
@@ -121,7 +124,7 @@ class SupergroupTests(unittest.TestCase):
         t._last_request_time = None
         t._rate_lock = asyncio.Lock()
         t.min_request_delay = 0.0
-        self.api = TestClient(api.app)
+        self.api = authorised_client()
 
     def tearDown(self):
         tc.telegram.min_request_delay = 0.2
@@ -146,7 +149,7 @@ class SupergroupTests(unittest.TestCase):
                          "create: one attempt (retry_range(0) = 1 send), FloodWait raised, lock held")
         for _, snap in self.client.of_type(InviteToChannelRequest) + self.client.of_type(TogglePreHistoryHiddenRequest):
             self.assertEqual(snap["threshold"], 0)
-            self.assertEqual(snap["retries"], 5, "only the create is limited to a single attempt")
+            self.assertEqual(snap["retries"], 0, "no write is resent by Telethon")
             self.assertTrue(snap["rate_lock_held"])
         self.assertEqual((self.client.flood_sleep_threshold, self.client._request_retries), (60, 5),
                          "client values restored after the call")

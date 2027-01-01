@@ -24,17 +24,21 @@ Telegram chip даёт AI-агенту (Claude Code, Codex, Hermes и други
 HTTP 403 {"success": false, "error": "no dialog: contact never wrote first – sending is forbidden (ban risk)"}
 ```
 
-Telegram банит аккаунты за холодные сообщения. Группы, каналы и «Избранное» это правило не затрагивает. Не обходите его.
+То же с приглашениями: человека, который вам ни разу не писал, chip не добавит в группу и не назначит админом, если его там ещё нет. Ботов добавлять можно.
+
+Telegram банит аккаунты за холодные сообщения и приглашения. На сообщения в группы, каналы и «Избранное» правило не распространяется. Не обходите его.
+
+Правило действует и для ботов: боту, который вам ни разу не писал, chip не напишет даже `/start`. Откройте бота в Telegram и нажмите «Запустить» сами. Когда бот ответит, агент сможет ему писать. Уведомление «X теперь в Telegram» сообщением не считается.
 
 ## Что умеет
 
-- Чтение: список чатов и папок, сообщения чата, одно сообщение, поиск по сообщениям, участники и админы группы, статус пользователя.
+- Чтение: список чатов и папок, сообщения чата (текстом или в JSON для архива переписки), одно сообщение, поиск по сообщениям, участники и админы группы, статус пользователя.
 - Медиа: скачать файл из сообщения, расшифровать голосовое (через Groq, по желанию).
-- Отправка: сообщение, файл, пересылка, правка и удаление своих сообщений, черновики.
+- Отправка: сообщение, файл (только из папки `outbox/`), пересылка, правка и удаление своих сообщений, черновики.
 - Реакция: `POST /messages/react` ставит эмодзи (по умолчанию 🔥) на входящее сообщение в личном диалоге. В группах, ботах, «Избранном» и на свои сообщения реакция блокируется (HTTP 403/404), так же как отправка первым.
 - Группы: создать группу или супергруппу, открыть историю новым участникам, пригласить, ссылка-приглашение, назначить админа, выйти.
-- Порядок: архив, mute, папки, контакты.
-- Защита от лимитов Telegram: автоматическое ожидание FLOOD_WAIT, паузы между запросами, лимиты на массовые действия ([RATE_LIMIT_PROTECTION.md](RATE_LIMIT_PROTECTION.md)).
+- Порядок: архив, mute, папки.
+- Защита от лимитов Telegram: паузы между запросами, остановка при FLOOD_WAIT без повторной отправки, лимиты на массовые действия ([RATE_LIMIT_PROTECTION.md](RATE_LIMIT_PROTECTION.md)).
 
 ## Око или Telegram chip
 
@@ -50,27 +54,184 @@ Telegram банит аккаунты за холодные сообщения. �
 
 ## Установка
 
-Нужен сервер с Python 3.11+ (лучше не в России: вход в Telegram с российских IP часто требует лишних проверок).
+Нужен компьютер или сервер с macOS или Linux и Python 3.11 или новее. Сервер лучше не в России: вход в Telegram с российских IP часто требует лишних проверок. Папку держите прямо в домашнем каталоге, не в «Документах» и не на рабочем столе: macOS не пускает туда программы из автозапуска.
 
-1. Получите `api_id` и `api_hash` на https://my.telegram.org – пошагово в разделе [«Как получить api_id и api_hash»](#как-получить-api_id-и-api_hash) ниже.
-2. Склонируйте репозиторий и поставьте зависимости:
+Все команды ниже выполняются в терминале.
+
+1. Проверьте версию Python:
+
+   ```bash
+   python3 --version
+   ```
+
+   Нужно `Python 3.11` или больше. Если число меньше (на Mac часто `3.9`) или команда не найдена, скачайте установщик с https://www.python.org/downloads/ и запустите его. Потом закройте терминал, откройте новый и проверьте ещё раз.
+2. Скачайте репозиторий и поставьте зависимости:
+
+   ```bash
+   cd ~
+   git clone https://github.com/qwwiwi/telegram-chip-public.git
+   cd telegram-chip-public
+   python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+   cp .env.example .env && chmod 600 .env
+   ```
+
+   Последняя команда создаёт файл `.env` для ваших ключей и закрывает его от других пользователей компьютера.
+3. Получите `api_id` и `api_hash` на https://my.telegram.org – пошагово в разделе [«Как получить api_id и api_hash»](#как-получить-api_id-и-api_hash) – и впишите их в файл `.env` сразу после знаков `=`, без пробелов и кавычек. Finder не показывает файлы, имя которых начинается с точки, поэтому откройте файл командой. На Mac:
+
+   ```bash
+   open -e .env
+   ```
+
+   На Linux: `nano .env`. Сохраните файл и закройте его.
+4. Создайте токен доступа:
+
+   ```bash
+   .venv/bin/python create_token.py
+   ```
+
+   Токен – это пароль, по которому агент обращается к chip. Он сохраняется в файл `~/.config/telegram-chip/api-token`, прочитать который можете только вы. Без токена chip не запустится.
+5. Войдите в Telegram скриптом `./generate-session.sh` – подробно в разделе [«Как создать сессию»](#как-создать-сессию). Телефон, код и пароль вводите сами, агенту их не давайте.
+6. Запустите chip и не закрывайте это окно терминала:
+
+   ```bash
+   .venv/bin/python api.py
+   ```
+
+7. Пройдите [первую проверку](#первая-проверка), потом включите [автозапуск](#автозапуск).
+
+Установку можно поручить агенту: дайте ему ссылку на репозиторий и попросите поставить по README и [SKILL.md](SKILL.md). Шаги 3 и 5 сделайте сами.
+
+Docker в репозитории нет. Подробная техническая документация на английском – [README-technical.md](README-technical.md).
+
+## Первая проверка
+
+Откройте второе окно терминала, chip в первом должен работать.
+
+1. Chip запущен и вошёл в Telegram:
+
+   ```bash
+   curl http://127.0.0.1:8080/health
+   ```
+
+   Ответ: `{"status":"ok","telegram_connected":true,"telegram_authorized":true}`. Первое `true` – связь с Telegram есть, второе – Telegram принимает вашу сессию.
+2. Chip видит ваш аккаунт:
+
+   ```bash
+   cd ~/telegram-chip-public
+   .venv/bin/python examples/example_usage.py
+   ```
+
+   Появятся ваше имя, ваш номер `id` и последние чаты. Запомните `id`.
+3. Chip отправляет сообщения. Напишите самому себе, в «Избранное»: вместо `123456789` подставьте свой `id`.
+
+   ```bash
+   .venv/bin/python examples/send_message.py 123456789 "Проверка chip"
+   ```
+
+   В терминале появится `Success`, а в Telegram в «Избранном» – сообщение.
+4. Без токена chip не отвечает:
+
+   ```bash
+   curl http://127.0.0.1:8080/me
+   ```
+
+   Ответ начинается с `{"success":false` и говорит, что нужен токен. Так и должно быть.
+
+Если что-то не сошлось – [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+
+## Автозапуск
+
+Чтобы chip работал без открытого терминала и сам поднимался после перезагрузки. Сначала остановите запущенный вручную: в его окне нажмите Ctrl+C. Двух копий с одной сессией быть не должно.
+
+### macOS
+
+Выполните в папке `telegram-chip-public`:
 
 ```bash
-git clone https://github.com/qwwiwi/telegram-chip-public.git
-cd telegram-chip-public
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-cp .env.example .env   # впишите TELEGRAM_API_ID и TELEGRAM_API_HASH
+mkdir -p ~/Library/LaunchAgents
+cat > ~/Library/LaunchAgents/telegram-chip.plist <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>telegram-chip</string>
+  <key>ProgramArguments</key>
+  <array><string>$PWD/.venv/bin/python</string><string>$PWD/api.py</string></array>
+  <key>WorkingDirectory</key><string>$PWD</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>30</integer>
+  <key>StandardOutPath</key><string>$HOME/Library/Logs/telegram-chip.log</string>
+  <key>StandardErrorPath</key><string>$HOME/Library/Logs/telegram-chip.log</string>
+</dict>
+</plist>
+EOF
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/telegram-chip.plist
 ```
 
-3. Создайте сессию скриптом `./generate-session.sh` – подробно в разделе [«Как создать сессию»](#как-создать-сессию) ниже. Строка сессии попадёт в `.env` как `TELEGRAM_SESSION_STRING`.
-4. Запустите API: `.venv/bin/python api.py` (порт `8080`), проверьте `curl http://127.0.0.1:8080/health`.
-5. Держите API только на `127.0.0.1` или внутри Tailscale. Наружу в интернет не открывайте.
+Chip запускается, когда вы входите в систему. Журнал: `tail ~/Library/Logs/telegram-chip.log`.
 
-Docker и docker-compose в репозитории не предоставляются: запуск через обычный Python-venv, как выше. Если нужен автозапуск, оформите `.venv/bin/python api.py` как systemd-сервис или аналог на своём сервере.
+### Linux
 
-Проще всего отдать это агенту: дайте ему ссылку на репозиторий и попросите поставить по README и [SKILL.md](SKILL.md). Код из Telegram и пароль вводите сами.
+Выполните в папке `telegram-chip-public`:
 
-Подробная техническая документация на английском – [README-technical.md](README-technical.md).
+```bash
+mkdir -p ~/.config/systemd/user
+cat > ~/.config/systemd/user/telegram-chip.service <<EOF
+[Unit]
+Description=telegram-chip
+
+[Service]
+WorkingDirectory=$PWD
+ExecStart=$PWD/.venv/bin/python $PWD/api.py
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target
+EOF
+systemctl --user daemon-reload
+systemctl --user enable --now telegram-chip
+loginctl enable-linger "$USER"
+```
+
+Последняя команда оставляет chip работать, когда вы вышли с сервера. Журнал: `journalctl --user -u telegram-chip -n 50`.
+
+После запуска повторите шаги 1 и 2 из раздела [«Первая проверка»](#первая-проверка).
+
+## Как остановить
+
+Остановленный chip не читает и не отправляет ничего, даже если агент продолжает работать. Остановка занимает до нескольких секунд.
+
+| Как запущен | Остановить | Запустить снова |
+|---|---|---|
+| В окне терминала | Ctrl+C | `.venv/bin/python api.py` |
+| Автозапуск macOS | `launchctl bootout gui/$(id -u)/telegram-chip` | `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/telegram-chip.plist` |
+| Автозапуск Linux | `systemctl --user disable --now telegram-chip` | `systemctl --user enable --now telegram-chip` |
+
+На macOS `bootout` действует до следующего входа в систему. Чтобы chip больше не запускался сам, удалите и файл автозапуска: `rm ~/Library/LaunchAgents/telegram-chip.plist`.
+
+Проверка: `curl http://127.0.0.1:8080/health` пишет, что соединиться не удалось (`Failed to connect`).
+
+Срочно, с телефона: Telegram → Настройки → Устройства → сессия chip → «Завершить сеанс». Chip сразу потеряет доступ к аккаунту.
+
+## Доступ с другого компьютера
+
+Chip отвечает только на том компьютере, где запущен, и открыть его в интернет нельзя. Если chip на сервере, а агент на вашем компьютере, свяжите их через SSH. На своём компьютере:
+
+```bash
+ssh -N -L 8080:127.0.0.1:8080 user@server
+```
+
+Вместо `user@server` – ваш вход на сервер. Пока команда работает, адрес `http://127.0.0.1:8080` на вашем компьютере ведёт к chip на сервере.
+
+Токен скопируйте один раз:
+
+```bash
+(umask 077 && mkdir -p ~/.config/telegram-chip && ssh user@server 'cat ~/.config/telegram-chip/api-token' > ~/.config/telegram-chip/api-token)
+```
+
+Папки `outbox/` и `exports/` остаются на сервере: файл для отправки сначала загрузите туда, например `scp offer.pdf user@server:telegram-chip-public/outbox/`.
 
 ## Как получить api_id и api_hash
 
@@ -99,7 +260,7 @@ Docker и docker-compose в репозитории не предоставляю
    - **Description** – можно оставить пустым.
 6. Нажмите **Create application**.
 7. На открывшейся странице скопируйте **App api_id** (число) и **App api_hash** (строка из 32 символов).
-8. Впишите их в `.env`: `TELEGRAM_API_ID=` и `TELEGRAM_API_HASH=`.
+8. Впишите их в файл `.env`: `TELEGRAM_API_ID=` и `TELEGRAM_API_HASH=`. Файл появляется на шаге 2 [установки](#установка), как его открыть – на шаге 3.
 
 `api_hash` – секрет, как пароль. Не отправляйте его в чаты, не публикуйте в GitHub и не показывайте посторонним.
 
@@ -127,22 +288,43 @@ Docker и docker-compose в репозитории не предоставляю
 3. **Phone:** введите номер телефона в международном формате с `+` (код страны и номер), например `+<код_страны><номер>`.
 4. **Enter login code from Telegram:** введите код, который пришёл в приложение Telegram на этом аккаунте.
 5. **Enter 2FA password:** этот вопрос появится только если на аккаунте включён облачный пароль (двухфакторная защита). Введите его – при вводе символы не отображаются.
-6. После слов «Authentication successful!» скрипт покажет строку сессии и спросит `Update local .env automatically? (y/N)`. Введите `y` – строка запишется в `.env` как `TELEGRAM_SESSION_STRING=...`. Если ответили `N`, скопируйте строку и впишите в `.env` вручную.
-7. Проверьте, что в `.env` есть строка `TELEGRAM_SESSION_STRING=`, и запустите API (`.venv/bin/python api.py`).
+6. После слов «Authentication successful!» скрипт сам запишет строку сессии в `.env` как `TELEGRAM_SESSION_STRING=...`. На экран он её не выводит: это пароль от аккаунта. Если в `.env` уже есть строка, скрипт в самом начале спросит, заменить ли её: `y` – да.
+7. Вернитесь к шагу 6 раздела [«Установка»](#установка).
 
 Строка сессии даёт полный доступ к аккаунту. Не отправляйте её в чаты и не коммитьте `.env`. Одну строку используйте только в одном запущенном процессе, иначе Telegram разорвёт сессию (`AuthKeyDuplicatedError`).
 
+## Как удалить сессию и chip
+
+Удалить только папку мало: пока сессия не завершена в Telegram, её строкой можно войти в ваш аккаунт.
+
+1. Остановите chip и уберите автозапуск – раздел [«Как остановить»](#как-остановить). На Linux удалите и файл службы: `rm ~/.config/systemd/user/telegram-chip.service`.
+2. В Telegram откройте Настройки → Устройства, найдите сессию с названием вашего приложения (App title) и нажмите «Завершить сеанс». После этого строка сессии бесполезна, даже если у кого-то есть её копия.
+3. Уберите строку из `.env`: откройте файл и очистите всё после `TELEGRAM_SESSION_STRING=`. Если копировали её в другие места, удалите и там.
+4. Если chip больше не нужен, сначала заберите из `exports/` нужные выгрузки, затем удалите папку и токен:
+
+   ```bash
+   rm -rf ~/telegram-chip-public
+   rm ~/.config/telegram-chip/api-token
+   ```
+
+   Вместе с папкой удалятся скачанные из чатов файлы (`media-cache/`), выгрузки, `outbox/` и `.env`.
+
+Чтобы только сменить сессию, выполните шаги 1–3, затем снова `./generate-session.sh` и запуск.
+
 ## Безопасность
 
+- Chip отвечает только тем, у кого есть токен из файла `~/.config/telegram-chip/api-token`. Не отправляйте этот файл в чаты. Если токен увидел посторонний, выполните `.venv/bin/python create_token.py --force` и перезапустите chip: старый токен перестанет работать.
+- Файлы отправляются только из папки `outbox/`, выгрузки сохраняются только в `exports/`. Чтобы агент отправил файл, положите его в `outbox/`. Любой другой файл, включая `.env`, chip не отправит.
 - Строка сессии = полный доступ к аккаунту. Храните её только в `.env` на сервере, не в чатах, не в GitHub, не в памяти агента.
-- Если сессия утекла: Telegram → Настройки → Устройства → завершить сессию.
+- Если сессия утекла: Telegram → Настройки → Устройства → сессия chip → «Завершить сеанс». Затем [создайте новую](#как-удалить-сессию-и-chip).
 - Пропишите агенту в CLAUDE.md или AGENTS.md: работа с Telegram только через chip, соблюдать лимиты, первым не писать, массовые рассылки только с вашего согласия.
 
 ## Файлы
 
 - [SKILL.md](SKILL.md) – инструкция для агента: эндпоинты, примеры, правила.
 - [TROUBLESHOOTING.md](TROUBLESHOOTING.md) – частые ошибки входа и сессии.
-- `api.py`, `telegram_core.py` – HTTP API. `main.py` – старый MCP-сервер, правило «первым не пишем» в нём не проверяется, держите выключенным.
+- `create_token.py` – создаёт токен доступа, `api_auth.py` – проверяет его.
+- `api.py`, `telegram_core.py` – HTTP API.
 - `examples/` – чтение, поиск, отправка из Python.
 
 Лицензия – Apache 2.0 (см. [LICENSE-APACHE-2.0](LICENSE-APACHE-2.0) и [NOTICE](NOTICE)).

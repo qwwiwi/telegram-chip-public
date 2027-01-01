@@ -10,6 +10,7 @@ an implicit event loop.
 import asyncio
 import getpass
 import os
+import secrets
 import sys
 from pathlib import Path
 
@@ -19,8 +20,12 @@ from telethon.errors import SessionPasswordNeededError
 from telethon.sessions import StringSession
 
 
+ENV_PATH = Path(__file__).resolve().parent / ".env"
+SESSION_KEY = "TELEGRAM_SESSION_STRING="
+
+
 def load_config() -> tuple[int, str]:
-    load_dotenv()
+    load_dotenv(ENV_PATH)
     api_id_raw = os.getenv("TELEGRAM_API_ID", "").strip()
     api_hash = os.getenv("TELEGRAM_API_HASH", "").strip()
 
@@ -57,29 +62,44 @@ async def generate_session(api_id: int, api_hash: str, phone: str) -> str:
         await client.disconnect()
 
 
-def upsert_env_session(session_string: str, env_path: Path) -> None:
+def has_session(env_path: Path) -> bool:
+    """True if the file already holds a non-empty session string."""
     if not env_path.exists():
-        env_path.write_text("", encoding="utf-8")
+        return False
+    return any(line.startswith(SESSION_KEY) and line[len(SESSION_KEY):].strip()
+               for line in env_path.read_text(encoding="utf-8").splitlines())
 
-    lines = env_path.read_text(encoding="utf-8").splitlines(keepends=True)
-    updated = False
 
+def upsert_env_session(session_string: str, env_path: Path) -> None:
+    """Write the session string into the .env file; the file is private (0600) from the moment it appears."""
+    env_path = env_path.resolve()
+    lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
+    new_line = f"{SESSION_KEY}{session_string}"
     for i, line in enumerate(lines):
-        if line.startswith("TELEGRAM_SESSION_STRING="):
-            lines[i] = f"TELEGRAM_SESSION_STRING={session_string}\n"
-            updated = True
+        if line.startswith(SESSION_KEY):
+            lines[i] = new_line
             break
+    else:
+        lines.append(new_line)
 
-    if not updated:
-        lines.append(f"TELEGRAM_SESSION_STRING={session_string}\n")
-
-    env_path.write_text("".join(lines), encoding="utf-8")
+    tmp = env_path.with_name(f"{env_path.name}.tmp-{secrets.token_hex(4)}")
+    try:
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
+            file.write("\n".join(lines) + "\n")
+        os.replace(tmp, env_path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def main() -> None:
     api_id, api_hash = load_config()
 
     print("\n----- Telegram Session String Generator -----\n")
+    if has_session(ENV_PATH):
+        choice = input("В .env уже есть строка сессии. Заменить её новой? (y/N): ").strip().lower()
+        if choice != "y":
+            print("Оставлена прежняя строка сессии.")
+            return
     print("Enter phone number in international format, e.g. +<country_code><number>")
     phone = input("Phone: ").strip()
     if not phone:
@@ -94,17 +114,9 @@ def main() -> None:
         sys.exit(1)
 
     print("\nAuthentication successful!")
-    print("\n----- Your Session String -----")
-    print(f"\n{session_string}\n")
-    print("Add this to your .env file as:")
-    print(f"TELEGRAM_SESSION_STRING={session_string}")
-    print("\nIMPORTANT: Keep this string private and never share it publicly!")
-
-    choice = input("\nUpdate local .env automatically? (y/N): ").strip().lower()
-    if choice == "y":
-        env_path = Path(".env")
-        upsert_env_session(session_string, env_path)
-        print(".env updated successfully.")
+    upsert_env_session(session_string, ENV_PATH)
+    # Never print the string: it is a password to the account, and an agent may be reading this output.
+    print("Строка сессии записана в .env. На экран она не выводится: это пароль от вашего аккаунта.")
 
 
 if __name__ == "__main__":

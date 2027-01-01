@@ -3,9 +3,9 @@ requires = ["setuptools>=42", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "telegram-mcp"
+name = "telegram-chip"
 version = "2.0.1"
-description = "Telegram integration for Claude via the Model Context Protocol"
+description = "Local HTTP API that lets an AI agent work with your Telegram account"
 readme = "README.md"
 authors = [
     {name = "chigwell"},
@@ -23,25 +23,25 @@ classifiers = [
 ]
 requires-python = ">=3.10"
 dependencies = [
-    "dotenv>=0.9.9",
+    "fastapi>=0.115.0",
     "httpx>=0.28.1",
-    "mcp[cli]>=1.8.0",
-    "nest-asyncio>=1.6.0",
     "python-dotenv>=1.1.0",
+    "pydantic>=2.10.0",
     "python-json-logger>=3.3.0",
-    "telethon>=1.39.0"
+    "telethon==1.46.0",
+    "uvicorn>=0.32.0",
 ]
 
 [project.urls]
-"Homepage" = "https://github.com/chigwell/telegram-mcp"
-"Bug Tracker" = "https://github.com/chigwell/telegram-mcp/issues"
+"Homepage" = "https://github.com/qwwiwi/telegram-chip-public"
+"Derived from" = "https://github.com/chigwell/telegram-mcp"
 
 [tool.setuptools]
-py-modules = ["main", "session_string_generator"]
+py-modules = ["api", "api_auth", "create_token", "media_info", "session_string_generator", "telegram_client", "telegram_core"]
 
 [project.scripts]
-telegram-mcp = "main:main"
-telegram-mcp-generate-session = "session_string_generator:main"
+telegram-chip-create-token = "create_token:main"
+telegram-chip-generate-session = "session_string_generator:main"
 
 [tool.black]
 line-length = 99
