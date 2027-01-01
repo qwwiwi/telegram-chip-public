@@ -1,13 +1,13 @@
 """
 Telegram Client - Python client library for local scripts.
 
-This client connects to the Telegram HTTP API running in Docker
+This client connects to the local Telegram HTTP API (api.py)
 and provides a simple interface for Telegram operations.
 
 Usage:
     from telegram_client import TelegramClient
 
-    client = TelegramClient()  # Defaults to http://localhost:8080
+    client = TelegramClient()  # http://localhost:8080, token from ~/.config/telegram-chip/api-token
 
     # Get chats
     chats = client.get_chats()
@@ -23,6 +23,12 @@ import re
 from typing import Optional, List, Union, Any, Dict
 from datetime import datetime, timedelta
 import httpx
+
+from api_auth import TokenError, load_token
+
+
+# A longer FloodWait is handed to the caller (RateLimitError.retry_after) instead of blocking the script.
+MAX_AUTO_WAIT_S = 60.0
 
 
 class TelegramClientError(Exception):
@@ -54,6 +60,7 @@ class TelegramClient:
         timeout: float = 30.0,
         min_request_delay: float = 0.2,  # Минимальная задержка между запросами (5 req/s)
         max_retries: int = 3,
+        token: Optional[str] = None,
     ):
         """
         Initialize the Telegram client.
@@ -63,12 +70,22 @@ class TelegramClient:
             timeout: Request timeout in seconds.
             min_request_delay: Минимальная задержка между запросами в секундах (по умолчанию 0.2 = 5 req/s).
             max_retries: Максимальное количество повторных попыток при ошибках.
+            token: Токен API. По умолчанию читается из файла (CHIP_API_TOKEN_FILE
+                или ~/.config/telegram-chip/api-token).
         """
+        if token is None:
+            try:
+                token = load_token()
+            except TokenError as e:
+                raise TelegramClientError(str(e)) from None
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.min_request_delay = min_request_delay
         self.max_retries = max_retries
-        self._client = httpx.Client(timeout=timeout)
+        # trust_env=False: the token must not travel through an HTTP proxy from the environment.
+        self._client = httpx.Client(
+            timeout=timeout, headers={"Authorization": f"Bearer {token}"}, trust_env=False
+        )
         
         # Отслеживание времени последнего запроса
         self._last_request_time: Optional[float] = None
@@ -135,7 +152,7 @@ class TelegramClient:
         
         return wait_time
 
-    def _handle_rate_limit_error(self, response: httpx.Response, attempt: int) -> float:
+    def _handle_rate_limit_error(self, response: httpx.Response) -> float:
         """
         Обработка ошибки 429 (Rate Limit).
         
@@ -164,16 +181,8 @@ class TelegramClient:
             except (ValueError, TypeError):
                 pass
         
-        # Exponential backoff с jitter
-        backoff_time = retry_after * (2 ** attempt)
-        # Добавляем jitter (0-25% от времени ожидания)
-        jitter = random.uniform(0, backoff_time * 0.25)
-        total_wait = backoff_time + jitter
-        
-        # Ограничиваем максимальное время ожидания 60 секундами
-        total_wait = min(total_wait, 60.0)
-        
-        return total_wait
+        # Never less than the server asked for; the jitter keeps parallel scripts apart.
+        return retry_after + random.uniform(0, 1)
 
     def _check_edit_rate_limit(self):
         """Проверка лимита редактирования (5 edits/s, 120 edits/hour)."""
@@ -263,18 +272,20 @@ class TelegramClient:
                 
                 # Обработка ошибки 429 (Rate Limit)
                 if response.status_code == 429:
-                    wait_time = self._handle_rate_limit_error(response, attempt)
-                    
-                    if attempt < self.max_retries:
+                    wait_time = self._handle_rate_limit_error(response)
+                    # 429 = nothing was executed, so a repeat is safe, but only after the whole wait.
+                    if attempt < self.max_retries and wait_time <= MAX_AUTO_WAIT_S:
                         time.sleep(wait_time)
                         continue
-                    else:
-                        raise RateLimitError(
-                            f"Rate limit exceeded after {self.max_retries} retries. "
-                            f"Wait {wait_time:.1f} seconds before next request.",
-                            retry_after=wait_time
-                        )
+                    raise RateLimitError(
+                        f"{self._refusal_text(response)}. Wait {int(wait_time)} seconds before next request.",
+                        retry_after=int(wait_time)
+                    )
                 
+                # A refusal (no token, never-write-first, bad input) will not change on retry.
+                if 400 <= response.status_code < 500:
+                    raise TelegramClientError(self._refusal_text(response))
+
                 response.raise_for_status()
                 
                 result = response.json()
@@ -316,7 +327,8 @@ class TelegramClient:
                     # Уже обработано выше
                     continue
                 last_exception = e
-                if attempt < self.max_retries:
+                # Only reads are repeated: a message may have been sent before the answer was lost.
+                if attempt < self.max_retries and method == "GET":
                     # Exponential backoff для других HTTP ошибок
                     wait_time = (2 ** attempt) + random.uniform(0, 1)
                     time.sleep(wait_time)
@@ -324,7 +336,8 @@ class TelegramClient:
                 raise
             except (httpx.RequestError, httpx.TimeoutException) as e:
                 last_exception = e
-                if attempt < self.max_retries:
+                # Only reads are repeated: a message may have been sent before the answer was lost.
+                if attempt < self.max_retries and method == "GET":
                     wait_time = (2 ** attempt) + random.uniform(0, 1)
                     time.sleep(wait_time)
                     continue
@@ -335,18 +348,28 @@ class TelegramClient:
             raise last_exception
         raise TelegramClientError("Request failed after all retries")
 
+    @staticmethod
+    def _refusal_text(response: httpx.Response) -> str:
+        """Reason of a 4xx answer: `error` of the API or `detail` of FastAPI."""
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        reason = (body.get("error") or body.get("detail")) if isinstance(body, dict) else None
+        return f"HTTP {response.status_code}: {reason or 'refused'}"
+
     def _get(self, endpoint: str, **params) -> Any:
         """Make a GET request."""
         return self._request("GET", endpoint, params=params)
 
-    def _post(self, endpoint: str, check_message_rate_limit: bool = False, chat_id: Optional[Union[int, str]] = None, **data) -> Any:
-        """Make a POST request."""
+    def _post(self, endpoint: str, rate_limit_chat: Optional[Union[int, str]] = None, **data) -> Any:
+        """Make a POST request; rate_limit_chat = chat whose 1 msg/s limit applies. `chat_id` stays in the body."""
         return self._request(
             "POST",
             endpoint,
             json_data=data,
-            check_message_rate_limit=check_message_rate_limit,
-            chat_id=chat_id
+            check_message_rate_limit=rate_limit_chat is not None,
+            chat_id=rate_limit_chat
         )
 
     def _put(self, endpoint: str, is_edit: bool = False, **data) -> Any:
@@ -413,9 +436,8 @@ class TelegramClient:
             data["parse_mode"] = parse_mode
         return self._post(
             "/messages/send",
-            **data,
-            check_message_rate_limit=True,
-            chat_id=chat_id
+            rate_limit_chat=chat_id,
+            **data
         )
 
     def edit_message(
@@ -450,8 +472,7 @@ class TelegramClient:
             from_chat_id=from_chat_id,
             to_chat_id=to_chat_id,
             message_id=message_id,
-            check_message_rate_limit=True,
-            chat_id=to_chat_id  # Лимит применяется к целевому чату
+            rate_limit_chat=to_chat_id  # Лимит применяется к целевому чату
         )
 
     def search_messages(
@@ -476,15 +497,6 @@ class TelegramClient:
     def search_contacts(self, query: str, limit: int = 10) -> List[Dict]:
         """Search contacts by name or username."""
         return self._get("/contacts/search", query=query, limit=limit)
-
-    def add_contact(
-        self, phone: str, first_name: str, last_name: Optional[str] = None
-    ) -> str:
-        """Add a new contact."""
-        data = {"phone": phone, "first_name": first_name}
-        if last_name:
-            data["last_name"] = last_name
-        return self._post("/contacts", **data)
 
     def delete_contact(self, user_id: Union[int, str]) -> str:
         """Delete a contact."""
@@ -572,10 +584,8 @@ class TelegramClient:
         self, chat_id: Union[int, str], mute_until: Optional[int] = None
     ) -> str:
         """Mute notifications for a chat."""
-        params = {}
-        if mute_until:
-            params["mute_until"] = mute_until
-        return self._post(f"/chats/{chat_id}/mute", **params)
+        params = {"mute_until": mute_until} if mute_until else None
+        return self._request("POST", f"/chats/{chat_id}/mute", params=params)
 
     def unmute_chat(self, chat_id: Union[int, str]) -> str:
         """Unmute notifications for a chat."""

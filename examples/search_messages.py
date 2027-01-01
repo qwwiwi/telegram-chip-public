@@ -6,7 +6,8 @@ Usage:
     python examples/search_messages.py <chat_id> "search query"
 
 Prerequisites:
-1. Start the Telegram API service: docker compose up telegram-api
+1. Create the API token once: .venv/bin/python create_token.py
+2. Start the API in another terminal: .venv/bin/python api.py
 """
 
 import sys
@@ -29,11 +30,9 @@ def main():
     query = sys.argv[2]
 
     try:
-        chat_id = int(chat_id)
-    except ValueError:
-        pass
-
-    client = TelegramClient()
+        client = TelegramClient()
+    except TelegramClientError as e:
+        sys.exit(f"Error: {e}")
 
     try:
         print(f"Searching for '{query}' in chat {chat_id}...")

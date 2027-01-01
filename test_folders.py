@@ -9,7 +9,6 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from fastapi.testclient import TestClient
 from telethon.errors import FloodWaitError
 from telethon.tl.functions.messages import GetDialogFiltersRequest, UpdateDialogFilterRequest
 from telethon.tl.types import (
@@ -21,8 +20,8 @@ from telethon.tl.types import (
 )
 from telethon.tl.types.messages import DialogFilters
 
-import api
 import telegram_core as tc
+from chip_testing import authorised_client
 
 
 def _user(uid):
@@ -35,6 +34,9 @@ def _title(text):
 
 class FakeClient:
     """Minimal Telethon surface used by the folder code."""
+
+    flood_sleep_threshold = 60
+    _request_retries = 5
 
     def __init__(self, filters, known, cold=()):
         self.filters = filters
@@ -97,7 +99,7 @@ class FolderTests(unittest.TestCase):
         t._rate_lock = asyncio.Lock()
         t._folder_lock = asyncio.Lock()
         t.min_request_delay = 0.0
-        self.api = TestClient(api.app)  # no `with` -> lifespan (real Telegram) never runs
+        self.api = authorised_client()  # no `with` -> lifespan (real Telegram) never runs
 
     def tearDown(self):
         tc.telegram.min_request_delay = 0.2
@@ -183,9 +185,9 @@ class FolderTests(unittest.TestCase):
         self.assertEqual(self.upsert(title="Big", include_chat_ids=list(range(1, 201))).status_code, 200)
 
     def test_validation_and_unresolved(self):
-        self.assertEqual(self.upsert(title="X", color=9, include_chat_ids=[1]).status_code, 422)
-        self.assertEqual(self.upsert(title="X", include_chat_ids=[1], mode="drop").status_code, 422)
-        self.assertEqual(self.upsert(title="ThirteenChars", include_chat_ids=[1]).status_code, 422)
+        self.assertEqual(self.upsert(title="X", color=9, include_chat_ids=[1]).status_code, 400)
+        self.assertEqual(self.upsert(title="X", include_chat_ids=[1], mode="drop").status_code, 400)
+        self.assertEqual(self.upsert(title="ThirteenChars", include_chat_ids=[1]).status_code, 400)
         r = self.upsert(title="X", include_chat_ids=[1, 99999])
         self.assertEqual(r.status_code, 422)
         self.assertIn("99999", r.json()["detail"])
@@ -240,7 +242,7 @@ class FolderTests(unittest.TestCase):
 
     def test_title_with_spaces_rejected_exact_match(self):
         r = self.upsert(title=" Work ", include_chat_ids=[7], mode="add")
-        self.assertEqual(r.status_code, 422)
+        self.assertEqual(r.status_code, 400)
         self.assertIs(self.folder("Work"), OTHER)
         self.assertEqual(self.client.updates, [])
 

@@ -3,10 +3,12 @@
 Example script demonstrating how to use the Telegram client library.
 
 Prerequisites:
-1. Start the Telegram API service: docker compose up telegram-api
-2. Run this script: python examples/example_usage.py
+1. Create the API token once: .venv/bin/python create_token.py
+2. Start the API in another terminal: .venv/bin/python api.py
+3. Run this script: .venv/bin/python examples/example_usage.py
 
-The client connects to the HTTP API running in Docker on port 8080.
+The client connects to the local HTTP API on port 8080 and reads the token from
+~/.config/telegram-chip/api-token.
 """
 
 import sys
@@ -20,7 +22,10 @@ from telegram_client import TelegramClient, TelegramClientError
 
 def main():
     # Create a client instance
-    client = TelegramClient(base_url="http://localhost:8080")
+    try:
+        client = TelegramClient(base_url="http://localhost:8080")
+    except TelegramClientError as e:
+        sys.exit(f"Error: {e}")
 
     try:
         # Check API health
@@ -54,7 +59,7 @@ def main():
     except Exception as e:
         print(f"Error: {e}")
         print("\nMake sure the Telegram API is running:")
-        print("  docker compose up telegram-api")
+        print("  .venv/bin/python api.py")
     finally:
         client.close()
 

@@ -7,12 +7,11 @@ import asyncio
 import unittest
 from types import SimpleNamespace
 
-from fastapi.testclient import TestClient
 from telethon.errors import FloodWaitError
-from telethon.tl.types import Channel, ChatPhotoEmpty, User
+from telethon.tl.types import Channel, ChatPhotoEmpty, MessageActionContactSignUp, User
 
-import api
 import telegram_core as tc
+from chip_testing import authorised_client
 
 
 def _user(uid, is_self=False, bot=False):
@@ -24,6 +23,9 @@ def _channel(cid):
 
 
 class FakeClient:
+    flood_sleep_threshold = 60
+    _request_retries = 5
+
     def __init__(self, entities, messages):
         self.entities = entities  # chat_id -> entity
         self.messages = messages  # (chat id, message id) -> message
@@ -60,7 +62,7 @@ class ReactTests(unittest.TestCase):
         t._rate_lock = asyncio.Lock()
         t._last_message_time_per_chat = {}
         t.min_request_delay = 0.0
-        self.api = TestClient(api.app)
+        self.api = authorised_client()
 
     def tearDown(self):
         tc.telegram.min_request_delay = 0.2
@@ -89,6 +91,10 @@ class ReactTests(unittest.TestCase):
     def test_own_message_refused(self):
         self._refused(self.api.post("/messages/react", json={"chat_id": 1, "message_id": 11}), 403)
 
+    def test_service_notice_is_not_a_message_of_the_person(self):
+        self.client.messages[(1, 12)] = SimpleNamespace(id=12, out=False, action=MessageActionContactSignUp())
+        self._refused(self.api.post("/messages/react", json={"chat_id": 1, "message_id": 12}), 403)
+
     def test_missing_message_refused(self):
         self._refused(self.api.post("/messages/react", json={"chat_id": 1, "message_id": 99}), 404)
 
@@ -100,15 +106,15 @@ class ReactTests(unittest.TestCase):
             self._refused(self.api.post("/messages/react", json={"chat_id": cid, "message_id": 10}), 403)
 
     def test_bad_input_rejected(self):
-        self.assertEqual(self.api.post("/messages/react", json={"chat_id": 1, "message_id": 0}).status_code, 422)
-        self.assertEqual(self.api.post("/messages/react", json={"chat_id": 1, "message_id": 10, "emoji": ""}).status_code, 422)
+        self.assertEqual(self.api.post("/messages/react", json={"chat_id": 1, "message_id": 0}).status_code, 400)
+        self.assertEqual(self.api.post("/messages/react", json={"chat_id": 1, "message_id": 10, "emoji": ""}).status_code, 400)
         self._refused(self.api.post("/messages/react", json={"chat_id": "a b", "message_id": 10}), 400)
 
-    def test_flood_wait_retried_once(self):
+    def test_flood_wait_is_not_repeated(self):
         self.client.flood_once = True
         r = self.api.post("/messages/react", json={"chat_id": 1, "message_id": 10})
-        self.assertTrue(r.json()["success"], r.text)
-        self.assertEqual(len(self.client.requests), 1)
+        self.assertEqual(r.status_code, 429, r.text)
+        self.assertEqual(self.client.requests, [])
 
 
 if __name__ == "__main__":

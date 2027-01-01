@@ -7,7 +7,8 @@ Usage:
     python examples/send_message.py @username "Your message here"
 
 Prerequisites:
-1. Start the Telegram API service: docker compose up telegram-api
+1. Create the API token once: .venv/bin/python create_token.py
+2. Start the API in another terminal: .venv/bin/python api.py
 """
 
 import sys
@@ -15,7 +16,7 @@ import os
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from telegram_client import TelegramClient, TelegramClientError
+from telegram_client import RateLimitError, TelegramClient, TelegramClientError
 
 
 def main():
@@ -30,18 +31,15 @@ def main():
     chat_id = sys.argv[1]
     message = sys.argv[2]
 
-    # Try to convert to int if it looks like a number
     try:
-        chat_id = int(chat_id)
-    except ValueError:
-        pass  # Keep as string (username)
-
-    client = TelegramClient()
+        client = TelegramClient()
+    except TelegramClientError as e:
+        sys.exit(f"Error: {e}")
 
     try:
         result = client.send_message(chat_id=chat_id, message=message)
         print(f"Success: {result}")
-    except TelegramClientError as e:
+    except (TelegramClientError, RateLimitError) as e:
         print(f"Error: {e}")
         sys.exit(1)
     finally:

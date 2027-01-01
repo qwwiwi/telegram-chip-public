@@ -13,7 +13,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
-from fastapi.testclient import TestClient
 from telethon.errors import FloodWaitError
 from telethon.tl.types import (
     Document,
@@ -29,8 +28,8 @@ from telethon.tl.types import (
     WebPage,
 )
 
-import api
 import telegram_core as tc
+from chip_testing import authorised_client
 
 
 def _document(attrs, mime="application/octet-stream", size=4):
@@ -105,11 +104,12 @@ class Base(unittest.TestCase):
         t._transcribe_semaphore = asyncio.Semaphore(2)
         t._media_locks = {}
         t._rate_lock = asyncio.Lock()
+        self.addCleanup(setattr, tc, "EXPORT_DIR", tc.EXPORT_DIR)
         self._env_key = os.environ.pop("GROQ_API_KEY", None)
         self._candidates = list(tc.GROQ_KEY_FILE_CANDIDATES)
         tc.GROQ_KEY_FILE_CANDIDATES[:] = []
         self._orig_post = httpx.AsyncClient.post
-        self.api = TestClient(api.app)  # no `with` -> lifespan (real Telegram) never runs
+        self.api = authorised_client()  # no `with` -> lifespan (real Telegram) never runs
 
     def tearDown(self):
         httpx.AsyncClient.post = self._orig_post
@@ -139,11 +139,12 @@ class LegacyContractTests(Base):
         self.assertEqual(data["file_name"], "a.pdf")
 
     def test_output_path_trailing_slash_saves_inside_new_dir(self):
-        target = os.path.join(self.tmp.name, "newdir") + "/"
+        tc.EXPORT_DIR = Path(self.tmp.name).resolve()
+        target = str(tc.EXPORT_DIR / "newdir") + "/"
         data = json.loads(self.api.get("/chats/42/messages/2/media", params={"output_path": target}).json()["data"])
         self.assertTrue(data["success"])
-        self.assertEqual(self.client.file_args[-1], target)  # raw string passed through
-        self.assertEqual(os.path.dirname(data["path"]), target.rstrip("/"))
+        self.assertFalse(self.client.file_args[-1].endswith("/"), "the chip names the file, not Telethon")
+        self.assertEqual(data["path"], f"{target}a.pdf")
 
 
 class V2ContractTests(Base):

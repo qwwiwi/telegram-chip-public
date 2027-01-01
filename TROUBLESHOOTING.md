@@ -34,15 +34,14 @@
 The authorization key (session file) was used under two different IP addresses simultaneously
 ```
 
-**Причина:** Два процесса используют один `TELETHON_SESSION_STRING` одновременно. Telegram блокирует сессию навсегда.
+**Причина:** Два процесса используют один `TELEGRAM_SESSION_STRING` одновременно. Telegram блокирует сессию навсегда.
 
 **Решение:**
-1. Убить ВСЕ процессы с Telethon: `ps aux | grep telethon | grep -v grep`
-2. Сгенерировать новую сессию: `python3 session_string_generator.py`
-3. Обновить session string ВЕЗДЕ (все .env файлы)
-4. Запустить ТОЛЬКО telegram-chip-api — все остальные скрипты ходят через HTTP API
+1. Остановить chip (`README.md`, раздел «Как остановить») и все другие программы, которые используют эту строку сессии
+2. Создать новую сессию: `./generate-session.sh`
+3. Запустить ТОЛЬКО chip — все остальные скрипты ходят через HTTP API
 
-**Профилактика:** Один session string = один процесс (telegram-chip-api). Все остальные скрипты используют HTTP API `http://127.0.0.1:8080`.
+**Профилактика:** Один session string = один процесс chip. Все остальные скрипты используют HTTP API `http://127.0.0.1:8080`.
 
 ---
 
@@ -88,35 +87,40 @@ ssh <user>@<server_ip>
 
 ---
 
-## telegram-chip-api не стартует
+## Chip не запускается
 
 **Проверка:**
 ```bash
-systemctl status telegram-chip-api
-journalctl -u telegram-chip-api -n 50
+tail -50 ~/Library/Logs/telegram-chip.log          # автозапуск macOS
+journalctl --user -u telegram-chip -n 50           # автозапуск Linux
 ```
 
+Если в журнале пусто, остановите автозапуск и запустите вручную: `.venv/bin/python api.py`.
+
 **Частые причины:**
-- Нет `.env` в папке скилла
-- Невалидный session string
-- Порт 8080 занят: `ss -tlnp | grep :8080`
-- Lock файл остался: `rm /tmp/telegram-core.lock`
+- Нет токена: в журнале «Chip не запущен. Не найден токен доступа к API» – выполните `.venv/bin/python create_token.py`
+- «В файле .env не заполнены…» или «нет строки сессии»: впишите ключи в `.env` и выполните `./generate-session.sh`
+- «Сессия Telegram не действует»: её завершили в настройках Telegram. Создайте новую – раздел ниже
+- «Нет связи с Telegram»: проверьте интернет
+- «Telegram просит подождать» или «Telegram не ответил как обычно»: запустите chip позже, новая сессия не нужна
+- Порт 8080 занят: `lsof -nP -iTCP:8080 -sTCP:LISTEN` покажет, какой программой
+- «Chip уже запущен (PID …)»: остановите первую копию (`README.md`, раздел «Как остановить»). Удалять файл блокировки не нужно: после сбоя он освобождается сам
 
 ---
 
-## Как сгенерировать новую сессию
+## HTTP 401 «нужен токен» или HTTP 400 «недопустимый адрес»
+
+- 401: запрос без заголовка `Authorization: Bearer <токен>` или со старым токеном. Возьмите токен из файла `~/.config/telegram-chip/api-token`. После `create_token.py --force` перезапустите chip.
+- 400: обращайтесь по адресу `http://127.0.0.1:8080` или `http://localhost:8080`, другие имена не принимаются.
+
+---
+
+## Как создать новую сессию
+
+Остановите chip, завершите старую сессию в Telegram (`README.md`, раздел «Как удалить сессию и chip», шаги 1–3) и выполните в папке chip:
 
 ```bash
-cd ~/.claude/skills/telegram-chip
-python3 session_string_generator.py
+./generate-session.sh
 ```
 
-Скрипт запросит код подтверждения из Telegram. После генерации обновить:
-- `.env` в папке скилла
-- все остальные `.env`, где лежит копия session string
-
-Затем:
-```bash
-sudo systemctl restart telegram-chip-api
-curl http://127.0.0.1:8080/health
-```
+Затем запустите chip снова и проверьте `curl http://127.0.0.1:8080/health`: `telegram_connected` и `telegram_authorized` должны быть `true`. `"telegram_authorized":false` значит, что Telegram не принимает сессию.
